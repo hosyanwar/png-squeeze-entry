@@ -7,12 +7,13 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync, deflateSync, constants as Z } from 'node:zlib';
+import { deflateOptimal } from './zopfli.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 const START = Date.now();
-const TOTAL_BUDGET_MS = 52_000; // one wall across the whole set
+const TOTAL_BUDGET_MS = 40_000; // one wall across the whole set
 const SIG = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
@@ -321,12 +322,37 @@ function solve(buf) {
     }
     if (r !== ranked[0] && Date.now() > deadline) break;
   }
-  return assemble(width, height, bestCand.ct, bestCand.extra, best);
+
+  return { width, height, cand: bestCand, idat: best, plane: ranked[0].filtered };
 }
 
 mkdirSync(O, { recursive: true });
-for (const id of readdirSync(I).sort()) {
-  const out = join(O, id);
+const ids = readdirSync(I).sort();
+const solved = [];
+for (const id of ids) {
+  const s = solve(readFileSync(join(I, id, 'image.png')));
+  solved.push({ id, ...s });
+}
+
+// Second pass: the optimal-parse encoder costs seconds per megabyte, so it goes to
+// the cheapest images first — they finish inside the wall and the rest keep zlib.
+const order = solved.map((s, i) => ({ i, size: s.plane.length })).sort((a, b) => a.size - b.size);
+for (const { i } of order) {
+  const s = solved[i];
+  const spent = Date.now() - START;
+  const left = Math.max(1, TOTAL_BUDGET_MS - spent - 1200);
+  if (left < 900) break;
+  const mb = s.plane.length / 1e6;
+  const chain = mb > 3 ? 256 : mb > 1.5 ? 512 : 1024;
+  const iterations = mb > 3 ? 2 : 3;
+  const opt = deflateOptimal(s.plane, { iterations, maxChain: chain, maxNodes: 4, deadline: Date.now() + left });
+  if (opt && opt.length < s.idat.length) {
+    s.idat = opt;
+  }
+}
+
+for (const s of solved) {
+  const out = join(O, s.id);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'image.png'), solve(readFileSync(join(I, id, 'image.png'))));
+  writeFileSync(join(out, 'image.png'), assemble(s.width, s.height, s.cand.ct, s.cand.extra, s.idat));
 }
