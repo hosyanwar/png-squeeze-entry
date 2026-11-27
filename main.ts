@@ -13,7 +13,7 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 const START = Date.now();
-const TOTAL_BUDGET_MS = 40_000; // one wall across the whole set
+const TOTAL_BUDGET_MS = 48_000; // one wall across the whole set
 const SIG = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
@@ -343,7 +343,7 @@ for (const { i } of order) {
   const left = Math.max(1, TOTAL_BUDGET_MS - spent - 1200);
   if (left < 900) break;
   const mb = s.plane.length / 1e6;
-  const chain = mb > 3 ? 256 : mb > 1.5 ? 512 : 1024;
+  const chain = mb > 3 ? 512 : mb > 1.5 ? 768 : 1024;
   const iterations = mb > 3 ? 2 : 3;
   const opt = deflateOptimal(s.plane, { iterations, maxChain: chain, maxNodes: 4, deadline: Date.now() + left });
   if (opt && opt.length < s.idat.length) {
